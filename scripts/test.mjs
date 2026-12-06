@@ -10,6 +10,8 @@ const require = createRequire(import.meta.url);
 const CONFIG = require('../js/config.js');
 const DATA = require('../js/data.js');
 const Engine = require('../js/engine.js');
+const GPX = require('../js/gpx.js');
+const Sensors = require('../js/sensors.js');
 
 /* ---------------- 数据完整性 ---------------- */
 test('路线库完整：路标数、唯一 id、坐标合法', () => {
@@ -202,4 +204,178 @@ test('nextWaypoint：正常位置取前方第一个路标', () => {
   const first = route.waypoints[idx];
   const d = Engine.haversine(start, first);
   assert.ok(d > CONFIG.nav.waypointRadiusM, '第一个路标在前方半径之外: ' + d.toFixed(0) + 'm');
+});
+
+/* ---------------- GPX 导入（纯解析器） ---------------- */
+const SAMPLE_GPX = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>十里锒铛测试线</name></metadata>
+  <trk><name>轨迹名不应覆盖 metadata</name><trkseg>
+    <trkpt lat="30.2200" lon="120.0800"><ele>40</ele></trkpt>
+    <trkpt lat="30.2300" lon="120.0850"><ele>120</ele></trkpt>
+    <trkpt lat="30.2400" lon="120.0900"><ele>80</ele></trkpt>
+  </trkseg></trk>
+</gpx>`;
+
+function trkXml(n) {
+  let s = '<gpx version="1.1" creator="t"><trk><trkseg>';
+  for (let i = 0; i < n; i++) {
+    s += `<trkpt lat="${(30 + i * 0.0001).toFixed(5)}" lon="${(120 + i * 0.0001).toFixed(5)}"><ele>${i % 50}</ele></trkpt>`;
+  }
+  return s + '</trkseg></trk></gpx>';
+}
+
+test('gpx：trkpt 解析 → 名称/路标/里程/爬升均正确', () => {
+  const r = GPX.parseGpx(SAMPLE_GPX);
+  assert.ok(r.ok, '解析成功');
+  assert.equal(r.route.name, '十里锒铛测试线', '取 metadata 名称而非 trk 内名称');
+  assert.equal(r.route.waypoints.length, 3, '3 个路标');
+  assert.equal(r.route.waypoints[0].name, '起点');
+  assert.equal(r.route.waypoints[2].name, '终点');
+  const expKm = Engine.haversine({ lat: 30.22, lng: 120.08 }, { lat: 30.23, lng: 120.085 }) +
+                Engine.haversine({ lat: 30.23, lng: 120.085 }, { lat: 30.24, lng: 120.09 });
+  assert.ok(Math.abs(r.route.estKm - Math.round(expKm / 100) / 10) < 0.2, '里程≈haversine 累计');
+  assert.equal(r.route.climbM, 80, '爬升=正差累计 120-40=80');
+  assert.ok(r.route.estMin >= 5, 'estMin 有值');
+  assert.equal(r.route.kind, 'gpx');
+});
+
+test('gpx：rtept 回退、单引号属性、lon 缺失时用 lng', () => {
+  const xml = `<gpx><rte><rtept lat='31.0' lng='121.0'><ele>10</ele></rtept>
+    <rtept lat="31.01" lon="121.01"></rtept></rte></gpx>`;
+  const r = GPX.parseGpx(xml);
+  assert.ok(r.ok, 'rtept 回退成功');
+  assert.equal(r.route.waypoints.length, 2);
+  assert.ok(Math.abs(r.route.waypoints[0].lat - 31.0) < 1e-9, '单引号 lat 解析');
+  assert.equal(r.route.waypoints[1].el, 0, '缺 ele 记 0');
+});
+
+test('gpx：失败路径 reason 可诊断', () => {
+  assert.equal(GPX.parseGpx('').reason, 'gpx_empty');
+  assert.equal(GPX.parseGpx('<gpx><trkseg></trkseg></gpx>').reason, 'gpx_empty');
+  assert.equal(GPX.parseGpx('<gpx><trkseg><trkpt lat="999" lon="999"/></trkseg></gpx>').reason, 'gpx_bad_coords');
+  const one = GPX.parseGpx('<gpx><trkseg><trkpt lat="30" lon="120"/><trkpt lat="999" lon="999"/></trkseg></gpx>');
+  assert.equal(one.reason, 'gpx_few_points', '有效点不足 2 个');
+});
+
+test('gpx：>500 点抽稀到上限且保留首尾', () => {
+  const r = GPX.parseGpx(trkXml(1200));
+  assert.ok(r.ok);
+  assert.equal(r.route.waypoints.length, GPX.MAX_POINTS, '抽稀到 500');
+  const w = r.route.waypoints;
+  assert.ok(Math.abs(w[0].lat - 30) < 1e-9 && Math.abs(w[w.length - 1].lat - (30 + 1199 * 0.0001)) < 1e-9, '首尾保留');
+});
+
+test('gpx：同内容两次导入 id 稳定（去重依据）', () => {
+  const a = GPX.parseGpx(SAMPLE_GPX, { name: 'x.gpx' });
+  const b = GPX.parseGpx(SAMPLE_GPX, { name: 'x.gpx' });
+  assert.equal(a.route.id, b.route.id, '内容同 → id 同');
+  assert.ok(a.route.id.indexOf('gpx-') === 0, 'id 前缀');
+});
+
+/* ---------------- S2：传感器 provider 链式回退 ---------------- */
+function sensorBus() {
+  const bus = new Sensors.Emitter();
+  bus.events = [];
+  for (const ev of ['sensor:changed', 'sensor:fallback', 'gps:fix', 'heart:bpm']) {
+    bus.on(ev, p => bus.events.push({ ev, p }));
+  }
+  return bus;
+}
+
+test('sensors：Node 环境按链回退 gps→native(无桥)→web(无 API)→sim，reason 逐级可诊断', () => {
+  const bus = sensorBus();
+  const mgr = Sensors.createManager(bus, DATA.ROUTES[0], 'auto');
+  const inst = mgr.ensure('gps');
+  assert.ok(inst, 'gps 有活动实例');
+  assert.equal(inst.provider, 'simulated', 'Node 无桥无 geolocation → 落到模拟');
+  assert.equal(mgr.getReasons().gps, 'no_geolocation_api', '最终 reason 来自 web 级');
+  const chain = bus.events.filter(e => e.ev === 'sensor:changed');
+  assert.equal(chain.length, 1, '同步级联只发一次权威切换事件（终态）');
+  assert.equal(chain[0].p.provider, 'simulated', '终态 provider');
+  assert.equal(chain[0].p.reason, 'no_geolocation_api', '事件带最终回退原因');
+  mgr.stopAll();
+});
+
+test('sensors：heart 链 native→ble→sim，compass 链 web→sim', () => {
+  const bus = sensorBus();
+  const mgr = Sensors.createManager(bus, DATA.ROUTES[0], 'auto');
+  assert.equal(mgr.ensure('heart').provider, 'simulated');
+  assert.equal(mgr.getReasons().heart, 'no_web_bluetooth');
+  assert.equal(mgr.ensure('compass').provider, 'simulated');
+  assert.equal(mgr.getReasons().compass, 'no_compass_events');
+  assert.equal(mgr.ensure('gps').provider, 'simulated', 'gps 同样落模拟');
+  mgr.stopAll();
+});
+
+test('sensors：mode=sim 直接启动末级 provider，不产生切换事件', () => {
+  const bus = sensorBus();
+  const mgr = Sensors.createManager(bus, DATA.ROUTES[0], 'sim');
+  const inst = mgr.ensure('gps');
+  assert.equal(inst.provider, 'simulated');
+  assert.equal(bus.events.filter(e => e.ev === 'sensor:changed').length, 0, '演示模式静默直达');
+  mgr.stopAll();
+});
+
+test('sensors：假 provider 链同步 fallback → 推进到下一级并广播', () => {
+  const saved = Sensors.STRATEGY.gps;
+  let stoppedA = false;
+  Sensors.STRATEGY.gps = {
+    byName: {
+      a: function (bus) {
+        return {
+          kind: 'gps', provider: 'a', reason: null,
+          start: function () { bus.emit('sensor:fallback', { sensor: 'gps', reason: 'fail_a' }); },
+          stop: function () { stoppedA = true; }
+        };
+      },
+      b: function (bus) {
+        return { kind: 'gps', provider: 'b', reason: null, start: function () {}, stop: function () {} };
+      },
+      sim: function (bus) {
+        return { kind: 'gps', provider: 'simulated', reason: null, start: function () {}, stop: function () {} };
+      }
+    },
+    chain: ['a', 'b', 'sim']
+  };
+  try {
+    const bus = sensorBus();
+    const mgr = Sensors.createManager(bus, DATA.ROUTES[0], 'auto');
+    const inst = mgr.ensure('gps');
+    assert.equal(inst.provider, 'b', 'a 失败后推进到 b');
+    assert.equal(mgr.getReasons().gps, 'fail_a');
+    const changed = bus.events.filter(e => e.ev === 'sensor:changed');
+    assert.equal(changed.length, 1);
+    assert.equal(changed[0].p.provider, 'b');
+    assert.ok(stoppedA, '上一级 stop 被调用');
+    mgr.stopAll();
+  } finally {
+    Sensors.STRATEGY.gps = saved;
+  }
+});
+
+test('sensors：CONFIG.sensors.chainOrder 覆盖链序（参数化扩展点）', () => {
+  const saved = CONFIG.sensors.chainOrder.gps;
+  CONFIG.sensors.chainOrder.gps = ['sim'];
+  try {
+    const bus = sensorBus();
+    const mgr = Sensors.createManager(bus, DATA.ROUTES[0], 'auto');
+    assert.equal(mgr.ensure('gps').provider, 'simulated', '覆盖后首发即末级');
+    assert.equal(bus.events.filter(e => e.ev === 'sensor:changed').length, 0);
+    mgr.stopAll();
+  } finally {
+    if (saved === undefined) delete CONFIG.sensors.chainOrder.gps;
+    else CONFIG.sensors.chainOrder.gps = saved;
+  }
+});
+
+test('sensors：stopAll 回收 fallback 订阅，多次启停不累积', () => {
+  const bus = new Sensors.Emitter();
+  const mgr = Sensors.createManager(bus, DATA.ROUTES[0], 'auto');
+  mgr.ensure('gps');
+  mgr.stopAll();
+  assert.equal((bus.handlers['sensor:fallback'] || []).length, 0, '订阅已移除');
+  mgr.ensure('gps');
+  mgr.stopAll();
+  assert.equal((bus.handlers['sensor:fallback'] || []).length, 0, '二次启停同样干净');
 });

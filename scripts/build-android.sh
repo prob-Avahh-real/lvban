@@ -9,6 +9,8 @@ node scripts/build-web.mjs
 cp www/index.html android/app/src/main/assets/public/index.html
 rm -rf android/app/src/main/assets/public/js
 cp -R www/js android/app/src/main/assets/public/js
+rm -rf android/app/src/main/assets/public/vendor
+cp -R www/vendor android/app/src/main/assets/public/vendor
 
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export PATH="$JAVA_HOME/bin:$PATH"

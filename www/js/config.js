@@ -28,6 +28,14 @@
       trendRiseMin: 3.0      // 5 分钟内上升 >= 3 视为「上升」
     },
 
+    /* ---------- 传感器 ---------- */
+    sensors: {
+      /* provider 链序覆盖点（默认链序见 sensors.js STRATEGY.chain）。
+       * 例：{"gps": ["web", "sim"]} 表示跳过原生桥直接 web 优先。
+       * 覆盖只重排已有 provider，未知名被忽略。 */
+      chainOrder: {}
+    },
+
     /* ---------- 导航 ---------- */
     nav: {
       waypointRadiusM: 60,     // 到达判定半径

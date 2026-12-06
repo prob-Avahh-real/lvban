@@ -5,3 +5,8 @@ android/build/
 android/local.properties
 dist/
 .DS_Store
+ios/App/build/
+ios/App/Pods/
+ios/build/
+ios/App/lvban-unsigned.ipa
+Payload/

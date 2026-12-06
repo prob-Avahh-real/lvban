@@ -1,0 +1,6 @@
+{
+  "appId": "com.lvban.companion",
+  "appName": "旅伴",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

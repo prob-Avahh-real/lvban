@@ -520,6 +520,13 @@ body {
       <select id="sheet-route-select"></select>
     </div>
     <div class="sheet-row">
+      <label>导入 GPX 路线</label>
+      <input type="file" id="sheet-gpx-file" accept=".gpx,application/gpx+xml,text/xml" style="display:none;">
+      <button id="btn-gpx-pick" class="btn" style="width:100%;background:#DCE9E0;color:#3D6B52;padding:10px;">选择 .gpx 文件导入轨迹</button>
+      <div id="sheet-gpx-list" style="margin-top:8px;"></div>
+      <div class="hint">支持两步路 / 六只脚 / Garmin 等导出的轨迹（自动抽稀至 500 点）。导入后与内置路线一样可导航、休息点与预警。</div>
+    </div>
+    <div class="sheet-row">
       <label>数据源</label>
       <select id="sheet-mode">
         <option value="auto">自动（真实传感器优先，失败回退演示）</option>
@@ -547,6 +554,11 @@ body {
 <script src="js/config.js"></script>
 <script src="js/data.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/gpx.js"></script>
+<!-- Capacitor 插件桥：仅原生壳（Android/iOS）内激活，浏览器里 provider 链自动跳过 -->
+<script src="vendor/capacitor.js"></script>
+<script src="vendor/cap-geolocation.js"></script>
+<script src="vendor/cap-ble.js"></script>
 <script src="js/sensors.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/chat.js"></script>

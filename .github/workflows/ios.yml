@@ -1,0 +1,60 @@
+name: iOS Unsigned Build
+
+# 每次 push 与手动触发：产出无签名 Debug .ipa（用户本地用 free Apple ID + Sideloadly 重签安装）
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+  workflow_dispatch:
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install npm deps
+        run: npm ci
+
+      - name: Build web assets
+        run: node scripts/build-web.mjs
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Pod install
+        working-directory: ios/App
+        run: pod install
+
+      - name: Build unsigned IPA (device SDK, no signing)
+        working-directory: ios/App
+        run: |
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build build
+          mkdir -p Payload
+          cp -R build/Build/Products/Debug-iphoneos/App.app Payload/
+          zip -qry lvban-unsigned.ipa Payload
+
+      - name: Size guard (fail if > 25 MB)
+        working-directory: ios/App
+        run: |
+          SIZE=$(stat -f%z lvban-unsigned.ipa)
+          echo "IPA size: $SIZE bytes"
+          if [ "$SIZE" -gt 26214400 ]; then echo "::error::IPA exceeds 25 MB"; exit 1; fi
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lvban-unsigned-ipa
+          path: ios/App/lvban-unsigned.ipa
+          if-no-files-found: error

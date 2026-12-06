@@ -8,9 +8,10 @@
   if (typeof window === 'undefined') return; /* 浏览器专用 */
 
   var CONFIG = LB.CONFIG, DATA = LB.DATA, Engine = LB.Engine;
-  var Sensors = LB.Sensors, Chat = LB.Chat, Voice = LB.Voice, Photo = LB.Photo, UI = LB.UI;
+  var Sensors = LB.Sensors, Chat = LB.Chat, Voice = LB.Voice, Photo = LB.Photo, UI = LB.UI, GPX = LB.GPX;
 
   var STORE_KEY = 'lvban.v1';
+  var GPX_KEY = 'lvban.gpx.v1';
   var state = null;
   var bus = new Sensors.Emitter();
   var sensors = null;
@@ -37,11 +38,24 @@
     } catch (e) {}
   }
 
+  /* GPX 导入路线单独存一个 key（体积可能较大，不混进主配置） */
+  var userRoutes = loadGpxRoutes();
+  function loadGpxRoutes() {
+    var raw = null;
+    try { raw = localStorage.getItem(GPX_KEY); } catch (e) {}
+    if (raw) { try { var arr = JSON.parse(raw); if (Array.isArray(arr)) return arr; } catch (e) {} }
+    return [];
+  }
+  function saveGpxRoutes() {
+    try { localStorage.setItem(GPX_KEY, JSON.stringify(userRoutes)); } catch (e) {}
+  }
+  function allRoutes() { return DATA.ROUTES.concat(userRoutes); }
+
   /* ---------------- 状态初始化 ---------------- */
   function initState() {
     var saved = load();
     var routeId = saved.routeId || DATA.ROUTES[0].id;
-    var route = DATA.ROUTES.find(function (r) { return r.id === routeId; }) || DATA.ROUTES[0];
+    var route = allRoutes().find(function (r) { return r.id === routeId; }) || DATA.ROUTES[0];
     var stats = Engine.routeStats(route);
     var restPlan = Engine.planRest(route, CONFIG);
     state = {
@@ -103,7 +117,7 @@
       photosVersion: state.photosVersion,
       pos: state.pos, apiKey: state.apiKey, sensorMode: state.sensorMode,
       voiceEnabled: state.voiceEnabled,
-      routes: DATA.ROUTES
+      routes: allRoutes(), userRoutes: userRoutes
     };
     return s;
   }
@@ -387,6 +401,34 @@
     state.chatVersion++;
   }
 
+  /* ---------------- GPX 导入 ---------------- */
+  function importGpxText(text, srcName) {
+    var r = GPX.parseGpx(text, { name: srcName });
+    if (!r.ok) {
+      UI.toast('GPX 导入失败（' + r.reason + '），请换标准 .gpx 轨迹文件', 2);
+      return null;
+    }
+    var i = userRoutes.findIndex(function (x) { return x.id === r.route.id; });
+    if (i >= 0) userRoutes[i] = r.route; else userRoutes.push(r.route);
+    saveGpxRoutes();
+    UI.renderSheet(snapshot());
+    UI.toast('已导入：' + r.route.name + '（' + r.route.estKm + 'km · ' + r.route.waypoints.length + ' 点）', 1);
+    return r.route;
+  }
+
+  function applyRoute(r) {
+    if (!r) return;
+    state.route = r;
+    var stats = Engine.routeStats(r);
+    state.routeTotalKm = stats.km;
+    state.rests = Engine.planRest(r, CONFIG).rests;
+    state.alongM = 0; state.kmDone = 0; state.wpIndex = 0;
+    state.pos = r.waypoints[0]; state.arrived = false; state._lastArrivedWp = 0;
+    sensors.stopAll(); startSensors();
+    UI.toast('切换路线：' + r.name, 1);
+    save();
+  }
+
   /* ---------------- 回调（UI → main） ---------------- */
   var callbacks = {
     onStartToggle: function () {
@@ -482,18 +524,23 @@
     },
     onSheetOpen: function () { UI.renderSheet(snapshot()); },
     onSheetClose: function () { save(); },
-    onRouteChange: function (id) {
-      var r = DATA.ROUTES.find(function (x) { return x.id === id; });
-      if (!r) return;
-      state.route = r;
-      var stats = Engine.routeStats(r);
-      state.routeTotalKm = stats.km;
-      state.rests = Engine.planRest(r, CONFIG).rests;
-      state.alongM = 0; state.kmDone = 0; state.wpIndex = 0;
-      state.pos = r.waypoints[0]; state.arrived = false; state._lastArrivedWp = 0;
-      sensors.stopAll(); startSensors();
-      UI.toast('切换路线：' + r.name, 1);
-      save();
+    onRouteChange: function (id) { applyRoute(allRoutes().find(function (x) { return x.id === id; })); },
+    onGpxFile: function (file) {
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () { importGpxText(String(reader.result || ''), file.name); };
+      reader.onerror = function () { UI.toast('读取文件失败', 2); };
+      reader.readAsText(file);
+    },
+    onGpxDelete: function (id) {
+      var idx = userRoutes.findIndex(function (r) { return r.id === id; });
+      if (idx < 0) return;
+      var name = userRoutes[idx].name;
+      userRoutes.splice(idx, 1);
+      saveGpxRoutes();
+      if (state.route.id === id) applyRoute(DATA.ROUTES[0]);
+      UI.renderSheet(snapshot());
+      UI.toast('已删除导入路线：' + name, 1);
     },
     onSensorMode: function (m) {
       state.sensorMode = m;
@@ -549,7 +596,9 @@
       sos: function () { UI.openSOS(); },
       setTime: function (ms) { state.simT += ms; },  /* 相对快进（调试） */
       chat: doChat,
-      battery: function (v) { battery = v; }
+      battery: function (v) { battery = v; },
+      importGpx: function (text, name) { return importGpxText(text, name); },  /* 调试/测试：文本直导 */
+      gpxRoutes: function () { return userRoutes.slice(); }
     };
   }
 

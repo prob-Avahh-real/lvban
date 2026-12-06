@@ -117,15 +117,24 @@
     function X(p) { return pad + (p.lng - lngMin) / spanLng * (W - 2 * pad); }
     function Y(p) { return H - pad - (p.lat - latMin) / spanLat * (H - 2 * pad); }
     var dPath = '', i2;
-    for (i = 0; i < wps.length; i++) {
+    /* 超长轨迹（GPX 500 点）按 ≤150 点抽样画线，保渲染性能；首尾必保留 */
+    var step = wps.length > 150 ? Math.ceil(wps.length / 150) : 1;
+    for (i = 0; i < wps.length; i += step) {
       var x = X(wps[i]), y = Y(wps[i]);
       /* 手绘抖动 */
-      if (i > 0) {
+      if (pts.length > 0) {
         var px = pts[pts.length - 1];
         var mx = (px.x + x) / 2 + ((i % 3) - 1) * 1.5, my = (px.y + y) / 2 + ((i % 5) - 2) * 1.5;
         dPath += ' Q ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + x.toFixed(1) + ' ' + y.toFixed(1);
       } else { dPath = 'M ' + x.toFixed(1) + ' ' + y.toFixed(1); }
       pts.push({ x: x, y: y });
+    }
+    var lastI = wps.length - 1;
+    if (lastI % step !== 0) {
+      var lx = X(wps[lastI]), ly = Y(wps[lastI]);
+      var px2 = pts[pts.length - 1];
+      dPath += ' Q ' + ((px2.x + lx) / 2).toFixed(1) + ' ' + ((px2.y + ly) / 2).toFixed(1) + ' ' + lx.toFixed(1) + ' ' + ly.toFixed(1);
+      pts.push({ x: lx, y: ly });
     }
     /* 已走部分（简化：按 alongM 比例取折线点） */
     var walked = 'M ' + pts[0].x + ' ' + pts[0].y;
@@ -294,8 +303,17 @@
     if (!uiState.sheetOpen) return;
     $('sheet-route-select').innerHTML = s.routes.map(function (r, i) {
       return '<option value="' + r.id + '"' + (r.id === s.route.id ? ' selected' : '') + '>' +
-        r.name + '（' + r.estKm + 'km / ' + fmtMin(r.estMin) + '）</option>';
+        (r.kind === 'gpx' ? '📄 ' : '') + r.name + '（' + r.estKm + 'km / ' + fmtMin(r.estMin) + '）</option>';
     }).join('');
+    var gpxRoutes = (s.userRoutes || []).filter(function (r) { return r.kind === 'gpx'; });
+    $('sheet-gpx-list').innerHTML = gpxRoutes.length ?
+      gpxRoutes.map(function (r) {
+        return '<div style="display:flex;justify-content:space-between;align-items:center;background:#F1EBDD;border-radius:10px;padding:8px 12px;margin-bottom:6px;font-size:13px;gap:8px;">' +
+          '<span>' + esc(r.name) + '<br><small style="color:rgba(38,57,47,.5);">' + r.waypoints.length +
+          ' 点 · ' + r.estKm + 'km · 爬升 ' + r.climbM + 'm</small></span>' +
+          '<button class="btn" data-gpx-del="' + r.id + '" style="flex:none;background:var(--alarm);color:#fff;padding:6px 12px;font-size:12px;">删除</button></div>';
+      }).join('') :
+      '<div class="hint" style="padding:2px 0;">暂无导入路线</div>';
     $('sheet-mode').value = s.sensorMode;
     $('sheet-voice').checked = s.voiceEnabled;
     $('sheet-key').value = s.apiKey || '';
@@ -352,6 +370,18 @@
     on('sheet-mode', 'change', function (e) { cb.onSensorMode(e.target.value); });
     on('sheet-voice', 'change', function (e) { cb.onVoiceToggle(e.target.checked); });
     on('sheet-key', 'change', function (e) { cb.onKeyChange(e.target.value); });
+
+    /* GPX 导入 */
+    on('btn-gpx-pick', 'click', function () { $('sheet-gpx-file').click(); });
+    on('sheet-gpx-file', 'change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) cb.onGpxFile && cb.onGpxFile(f);
+    });
+    on('sheet-gpx-list', 'click', function (e) {
+      var b = e.target.closest('[data-gpx-del]');
+      if (b) cb.onGpxDelete && cb.onGpxDelete(b.getAttribute('data-gpx-del'));
+    });
 
     /* 手表（主屏 ↔ 求助卡翻页） */
     on('w-sos', 'click', function () { uiState.watchPage = uiState.watchPage === 0 ? 1 : 0; });

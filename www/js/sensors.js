@@ -17,6 +17,12 @@
     this.handlers = {};
   }
   Emitter.prototype.on = function (ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); };
+  Emitter.prototype.off = function (ev, fn) {
+    var hs = this.handlers[ev];
+    if (!hs) return;
+    var i = hs.indexOf(fn);
+    if (i >= 0) hs.splice(i, 1);
+  };
   Emitter.prototype.emit = function (ev, payload) {
     var hs = this.handlers[ev] || [];
     for (var i = 0; i < hs.length; i++) hs[i](payload);
@@ -100,6 +106,54 @@
     return { kind: 'gps', provider: 'web', start: start, stop: stop, reason: null };
   }
 
+  /* Capacitor 原生 GPS（Android/iOS）：插件桥存在才启用，否则链式回退到 web/sim */
+  function gpsNative(bus, cfg) {
+    var watchId = null, last = null, gotFix = false;
+    function plugin() {
+      return (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins &&
+              window.Capacitor.Plugins.Geolocation) || null;
+    }
+    function start() {
+      if (typeof window === 'undefined' || !window.Capacitor || !window.Capacitor.isNativePlatform ||
+          !window.Capacitor.isNativePlatform()) {
+        bus.emit('sensor:fallback', { sensor: 'gps', reason: 'no_native_bridge' });
+        return;
+      }
+      var G = plugin();
+      if (!G || typeof G.watchPosition !== 'function') {
+        bus.emit('sensor:fallback', { sensor: 'gps', reason: 'no_geolocation_plugin' });
+        return;
+      }
+      G.watchPosition({ enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }, function (pos, err) {
+        if (err) {
+          bus.emit('sensor:fallback', { sensor: 'gps', reason: 'geolocation_' + (err.code || err.message || 'error') });
+          stop();
+          return;
+        }
+        var p = { lat: pos.latitude, lng: pos.longitude, acc: pos.accuracy, el: pos.altitude };
+        /* 防瞬移：速度超上限丢弃（与 gpsWeb 同一规则） */
+        if (last) {
+          var dt = (pos.timestamp - last.t) / 1000;
+          if (dt > 0 && Engine.haversine(last.pos, p) / dt > cfg.nav.speedCapMps) return;
+        }
+        last = { t: pos.timestamp, pos: p };
+        gotFix = true;
+        bus.emit('gps:fix', { pos: p, sim: false });
+      }).then(function (id) {
+        watchId = id;
+      }).catch(function (e) {
+        bus.emit('sensor:fallback', { sensor: 'gps', reason: 'geolocation_' + (e && e.message ? e.message : 'error') });
+        stop();
+      });
+    }
+    function stop() {
+      var G = plugin();
+      if (watchId && G && typeof G.clearWatch === 'function') G.clearWatch({ id: watchId }).catch(function () {});
+      watchId = null;
+    }
+    return { kind: 'gps', provider: 'native', start: start, stop: stop, reason: null };
+  }
+
   /* ============ 指南针（绝对朝向） ============ */
   function compassSim(bus, route) {
     var state = { heading: 0, active: false, target: null };
@@ -140,6 +194,11 @@
       }, 12000);
     }
     function start() {
+      if (typeof window === 'undefined') {
+        /* Node 测试环境：无设备事件源 → 诚实回退 */
+        bus.emit('sensor:fallback', { sensor: 'compass', reason: 'no_compass_events' });
+        return;
+      }
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
         DeviceOrientationEvent.requestPermission().then(function (r) {
           if (r !== 'granted') { bus.emit('sensor:fallback', { sensor: 'compass', reason: 'permission_' + r }); return; }
@@ -177,8 +236,14 @@
       if (swing > 3 && spike <= 8) bus.emit('motion:swing', { swing: swing });
       last = { t: Date.now(), ax: a.x, ay: a.y, az: a.z };
     }
-    function start() { window.addEventListener('devicemotion', handler, true); }
-    function stop() { window.removeEventListener('devicemotion', handler, true); }
+    function start() {
+      if (typeof window === 'undefined') {
+        bus.emit('sensor:fallback', { sensor: 'motion', reason: 'no_device_events' });
+        return;
+      }
+      window.addEventListener('devicemotion', handler, true);
+    }
+    function stop() { if (typeof window !== 'undefined') window.removeEventListener('devicemotion', handler, true); }
     return { kind: 'motion', provider: 'web', start: start, stop: stop, reason: null };
   }
 
@@ -193,6 +258,10 @@
       else if (Math.abs(e.gamma) > 25) bus.emit('ring:tilt-side', { gamma: e.gamma });
     }
     function start() {
+      if (typeof window === 'undefined') {
+        bus.emit('sensor:fallback', { sensor: 'ring', reason: 'no_device_events' });
+        return;
+      }
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
         DeviceOrientationEvent.requestPermission().then(function (r) {
           if (r !== 'granted') { bus.emit('sensor:fallback', { sensor: 'ring', reason: 'permission_' + r }); return; }
@@ -200,7 +269,7 @@
         }).catch(function () { bus.emit('sensor:fallback', { sensor: 'ring', reason: 'permission_error' }); });
       } else { window.addEventListener('deviceorientation', handler, true); }
     }
-    function stop() { window.removeEventListener('deviceorientation', handler, true); }
+    function stop() { if (typeof window !== 'undefined') window.removeEventListener('deviceorientation', handler, true); }
     return { kind: 'ring', provider: 'web', start: start, stop: stop, reason: null };
   }
 
@@ -288,50 +357,133 @@
     return { kind: 'heart', provider: 'ble', start: start, connect: connect, stop: stop, reason: null };
   }
 
+  /* Capacitor BLE 心率带（Android/iOS）：@capacitor-community/bluetooth-le 桥 */
+  function heartBleNative(bus) {
+    var silenceTimer = null, gotData = false;
+    function ble() {
+      return (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins &&
+              window.Capacitor.Plugins.BleClient) || null;
+    }
+    function armSilence() {
+      if (silenceTimer) clearTimeout(silenceTimer);
+      /* 原生 BLE 配对需要用户手势 → 8 秒未连上即诚实回退（web BLE → 模拟） */
+      silenceTimer = setTimeout(function () {
+        if (!gotData) bus.emit('sensor:fallback', { sensor: 'heart', reason: 'ble_connect_manual' });
+      }, 8000);
+    }
+    function start() {
+      if (typeof window === 'undefined' || !window.Capacitor || !window.Capacitor.isNativePlatform ||
+          !window.Capacitor.isNativePlatform()) {
+        bus.emit('sensor:fallback', { sensor: 'heart', reason: 'no_native_bridge' });
+        return;
+      }
+      var B = ble();
+      if (!B || typeof B.initialize !== 'function') {
+        bus.emit('sensor:fallback', { sensor: 'heart', reason: 'no_ble_plugin' });
+        return;
+      }
+      /* 桥在且平台原生 → 停在本级等用户手势 connect()，超时未连再回退 */
+      armSilence();
+    }
+    function connect() {
+      var B = ble();
+      if (!B) { bus.emit('sensor:fallback', { sensor: 'heart', reason: 'no_ble_plugin' }); return Promise.resolve(null); }
+      if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      /* 标准心率服务 0x180D / 测量特征 0x2A37（与 Web Bluetooth 版同一协议） */
+      return B.initialize({ androidNeverForLocation: true }).then(function () {
+        return B.requestDevice({ services: ['180d'], optionalServices: [] });
+      }).then(function (dev) {
+        return B.connect(dev.deviceId).then(function () {
+          return B.startNotifications(dev.deviceId, '180d', '2a37', function (value) {
+            var flag = value.getUint8(0);
+            var bpm = flag & 1 ? value.getUint16(1, true) : value.getUint8(1);
+            gotData = true;
+            bus.emit('heart:bpm', { bpm: bpm, sim: false });
+          });
+        });
+      }).catch(function (err) {
+        bus.emit('sensor:fallback', { sensor: 'heart', reason: 'ble_' + (err && err.message ? err.message : 'error') });
+        return null;
+      });
+    }
+    function stop() {
+      if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      gotData = false;
+    }
+    return { kind: 'heart', provider: 'native', start: start, connect: connect, stop: stop, reason: null };
+  }
+
   /* ============ 装配 ============ */
-  /* 策略表：优先级 = 真实源优先，失败回退模拟。 */
+  /* 策略表：每传感器一条 provider 链，链序 = 优先级（真实源优先，末级通常是模拟）。
+   * 新增传感器 = 加一行 byName + 一条 chain，管理器与总线不动。
+   * CONFIG.sensors.chainOrder 可按传感器覆盖链序（参数化，不写死）。 */
   var STRATEGY = {
-    gps:     { real: gpsWeb,     sim: gpsSim },
-    compass: { real: compassWeb, sim: compassSim },
-    motion:  { real: motionWeb,  sim: null },
-    ring:    { real: orientWeb,  sim: null },
-    heart:   { real: heartBle,   sim: heartSim }
+    gps:     { byName: { native: gpsNative, web: gpsWeb, sim: gpsSim }, chain: ['native', 'web', 'sim'] },
+    compass: { byName: { web: compassWeb, sim: compassSim }, chain: ['web', 'sim'] },
+    motion:  { byName: { web: motionWeb }, chain: ['web'] },
+    ring:    { byName: { web: orientWeb }, chain: ['web'] },
+    heart:   { byName: { native: heartBleNative, ble: heartBle, sim: heartSim }, chain: ['native', 'ble', 'sim'] }
   };
 
   function createManager(bus, route, mode) {
     var active = {};
     var reasons = {};
+    var handlers = {};   /* 每传感器的 fallback 订阅，stopAll 回收，防路由切换后累积 */
+
+    function chainFns(sensor) {
+      var s = STRATEGY[sensor];
+      if (!s) return [];
+      var order = (CONFIG.sensors && CONFIG.sensors.chainOrder && CONFIG.sensors.chainOrder[sensor]) || s.chain;
+      var out = [];
+      for (var i = 0; i < order.length; i++) {
+        var fn = s.byName[order[i]];
+        if (fn) out.push(fn);
+      }
+      return out;
+    }
+
+    function activate(sensor, idx) {
+      var fns = chainFns(sensor);
+      var fn = idx < fns.length ? fns[idx] : null;
+      if (!fn) { active[sensor] = null; return null; }
+      var inst = fn(bus, route, CONFIG);
+      inst._idx = idx;
+      /* 先登记再启动：同步 fallback（如 Node 无 window、桌面无 Web Bluetooth）也能命中 */
+      active[sensor] = inst;
+      inst.start();
+      return inst;
+    }
+
     function ensure(sensor) {
       if (active[sensor]) return active[sensor];
-      var s = STRATEGY[sensor];
-      var inst = null;
-      if (mode !== 'sim' && s.real && typeof navigator !== 'undefined') {
-        inst = s.real(bus, CONFIG);
-        bus.on('sensor:fallback', function (p) {
+      var fns = chainFns(sensor);
+      if (!fns.length) return null;
+      if (!handlers[sensor]) {
+        handlers[sensor] = function (p) {
           if (p.sensor !== sensor) return;
+          var cur = active[sensor];
+          if (!cur) return;
           reasons[sensor] = p.reason;
-          if (active[sensor] && active[sensor].provider !== 'simulated') {
-            active[sensor].stop && active[sensor].stop();
-            if (s.sim) {
-              var sim = s.sim(bus, route, CONFIG);
-              active[sensor] = sim;
-              sim.start();
-            } else { active[sensor] = null; }
-            bus.emit('sensor:changed', { sensor: sensor, provider: active[sensor] ? 'simulated' : 'off', reason: p.reason });
-          }
-        });
-        /* 先登记再启动：同步 fallback（如桌面无 Web Bluetooth）也能命中 */
-        active[sensor] = inst;
-        inst.start();
-      } else if (s.sim) {
-        inst = s.sim(bus, route, CONFIG);
-        active[sensor] = inst;
-        inst.start();
+          if (cur._idx >= fns.length - 1) return;   /* 末级（如模拟）不再下探 */
+          cur.stop && cur.stop();
+          var next = activate(sensor, cur._idx + 1);
+          /* 重入防护：若下一级同步 fallback（内层已继续推进），事件由内层发，外层不发陈旧值 */
+          if (active[sensor] !== next) return;
+          bus.emit('sensor:changed', {
+            sensor: sensor, provider: next ? next.provider : 'off', reason: p.reason
+          });
+        };
+        bus.on('sensor:fallback', handlers[sensor]);
       }
+      var firstIdx = mode === 'sim' ? fns.length - 1 : 0;
+      activate(sensor, firstIdx);
       return active[sensor];
     }
+
     function stopAll() {
       for (var k in active) { if (active[k] && active[k].stop) active[k].stop(); }
+      for (var k2 in handlers) { bus.off('sensor:fallback', handlers[k2]); }
+      handlers = {};
       active = {};
     }
     function getReasons() { return reasons; }
