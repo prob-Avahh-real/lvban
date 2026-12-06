@@ -3,7 +3,7 @@ name: iOS Unsigned Build
 # 每次 push 与手动触发：产出无签名 Debug .ipa（用户本地用 free Apple ID + Sideloadly 重签安装）
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths-ignore:
       - 'docs/**'
       - 'README.md'
