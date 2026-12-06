@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#F7F3E8">
+<title>旅伴 · 边走边聊的山野搭子</title>
+<style>
+/* ============ 设计基调：山野手账 · 暖纸 + 松针绿 + 霞橙点缀 ============ */
+:root {
+  --ink: #26392F;        /* 墨绿正文 */
+  --pine: #3D6B52;       /* 松针绿主色 */
+  --moss: #8FB59A;       /* 苔藓浅绿 */
+  --paper: #F7F3E8;      /* 纸卡片 */
+  --sand: #EAE3D2;       /* 沙页底 */
+  --ember: #E07A3F;      /* 霞橙点缀 */
+  --gold: #C99A2E;       /* 金色休息点 */
+  --alarm: #C0402F;      /* 朱红警报 */
+  --line: rgba(38, 57, 47, .12);
+  --serif: "Songti SC", "STSong", "Noto Serif SC", serif;
+  --sans: -apple-system, "PingFang SC", "MiSans", "HarmonyOS Sans SC", sans-serif;
+  --r: 14px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  font-family: var(--sans); color: var(--ink);
+  background: var(--sand);
+  font-size: 15px; line-height: 1.5;
+}
+
+#app { max-width: 430px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; }
+
+/* ---------- 顶栏 ---------- */
+#topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px 8px;
+}
+.brand { font-family: var(--serif); font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+.brand small { display: block; font-family: var(--sans); font-size: 11px; font-weight: 400; letter-spacing: 0; color: rgba(38,57,47,.55); }
+.badge { font-size: 11px; padding: 3px 9px; border-radius: 99px; }
+.badge-sim { background: #E8DCC2; color: #7A6A45; }
+.badge-real { background: #DCE9E0; color: var(--pine); }
+.icon-btn { background: none; border: 1.5px solid var(--line); border-radius: 50%; width: 34px; height: 34px; font-size: 16px; cursor: pointer; color: var(--ink); }
+
+/* ---------- 视图 ---------- */
+#views { flex: 1; overflow-y: auto; padding: 4px 14px 8px; }
+.view { display: none; }
+.view.active { display: block; }
+
+/* ---------- 卡片 ---------- */
+.card {
+  background: var(--paper); border-radius: var(--r);
+  border: 1px solid var(--line); padding: 14px 16px; margin-bottom: 10px;
+}
+.card h3 { font-size: 12px; letter-spacing: 1px; color: rgba(38,57,47,.6); font-weight: 600; margin-bottom: 8px; }
+
+/* ---------- 行程页 ---------- */
+#hero-card { padding: 16px; position: relative; }
+#route-name { font-family: var(--serif); font-size: 20px; font-weight: 700; }
+#route-area { font-size: 12px; color: rgba(38,57,47,.55); margin-bottom: 12px; }
+.km-row { display: flex; align-items: baseline; gap: 6px; }
+#km-big { font-family: var(--serif); font-size: 52px; font-weight: 700; line-height: 1; color: var(--pine); }
+#km-total { font-size: 13px; color: rgba(38,57,47,.5); }
+#stamp-holder { position: absolute; top: 14px; right: 14px; }
+.stamp {
+  font-family: var(--serif); font-size: 15px; font-weight: 700; letter-spacing: 3px;
+  border: 2.5px solid; border-radius: 8px; padding: 4px 8px;
+  transform: rotate(-8deg); opacity: .9;
+}
+#progress-track { height: 6px; background: #E4DCC8; border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }
+#progress-bar { height: 100%; background: var(--ember); border-radius: 99px; width: 0%; transition: width .6s; }
+#progress-pct { font-size: 11px; color: rgba(38,57,47,.5); text-align: right; }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.stat { text-align: center; background: #F1EBDD; border-radius: 10px; padding: 8px 2px; }
+.stat .v { font-family: var(--serif); font-size: 19px; font-weight: 700; }
+.stat .k { font-size: 10px; color: rgba(38,57,47,.55); }
+
+#compass-row { display: flex; align-items: center; gap: 14px; }
+#compass-svg { width: 108px; height: 108px; flex: none; }
+#compass-label { font-family: var(--serif); font-size: 16px; }
+#minimap { width: 100%; height: auto; display: block; }
+
+#turn-card { background: #EFE7D2; border-color: rgba(224,122,63,.35); }
+.turn-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.turn-arrow { width: 34px; height: 34px; color: var(--ember); flex: none; }
+#turn-name { font-weight: 700; font-size: 16px; }
+#turn-dist { font-family: var(--serif); font-size: 20px; font-weight: 700; color: var(--ember); margin-left: auto; }
+#turn-dir-text { font-size: 12px; color: rgba(38,57,47,.7); }
+#turn-tip { font-size: 12px; color: rgba(38,57,47,.65); margin-top: 4px; }
+
+#rest-info { font-size: 13px; }
+#rest-info b { color: var(--gold); }
+
+/* 预警流 */
+.alert-item { display: flex; gap: 8px; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.alert-item:last-child { border-bottom: none; }
+.alert-tag { flex: none; font-size: 10px; padding: 1px 7px; border-radius: 99px; color: #fff; }
+.alert-item.lv1 .alert-tag { background: var(--moss); }
+.alert-item.lv2 .alert-tag { background: var(--ember); }
+.alert-item.lv3 .alert-tag { background: var(--alarm); }
+.alert-item.lv3 .alert-msg { font-weight: 600; }
+.alert-time { flex: none; font-size: 10px; color: rgba(38,57,47,.45); }
+.feed-empty { font-size: 13px; color: rgba(38,57,47,.5); padding: 4px 0; }
+
+/* ---------- 按钮 ---------- */
+.btn {
+  border: none; border-radius: 12px; padding: 12px; font-size: 15px; font-weight: 600;
+  cursor: pointer; font-family: var(--sans);
+}
+.btn-start { background: var(--pine); color: #F7F3E8; flex: 1; }
+.btn-start.on { background: var(--gold); }
+.btn-water { background: #DCE9E0; color: var(--pine); flex: 1; }
+#sos-row { display: flex; gap: 10px; }
+#btn-sos {
+  flex: 1; background: var(--alarm); color: #fff; border-radius: 12px; padding: 16px;
+  font-size: 17px; font-weight: 700; letter-spacing: 2px; cursor: pointer; border: none;
+  box-shadow: 0 2px 10px rgba(192,64,47,.3);
+}
+#btn-sos small { display: block; font-size: 10px; font-weight: 400; letter-spacing: 1px; opacity: .85; }
+
+/* ---------- 唠嗑 ---------- */
+#chat-box { display: flex; flex-direction: column; height: 100%; }
+#chat-msgs { flex: 1; overflow-y: auto; padding: 6px 2px 10px; }
+.msg { display: flex; margin-bottom: 10px; }
+.msg.user { justify-content: flex-end; }
+.msg .bubble {
+  max-width: 78%; padding: 10px 13px; border-radius: 14px; font-size: 14px; line-height: 1.55;
+  white-space: pre-wrap;
+}
+.msg.assistant .bubble { background: var(--paper); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg.user .bubble { background: var(--pine); color: #F7F3E8; border-bottom-right-radius: 4px; }
+.msg-meta { display: block; font-size: 10px; opacity: .55; margin-top: 4px; }
+#chat-input-row { display: flex; gap: 8px; padding: 10px 0 6px; }
+#chat-input {
+  flex: 1; border: 1.5px solid var(--line); border-radius: 12px; background: var(--paper);
+  padding: 11px 13px; font-size: 15px; font-family: var(--sans); color: var(--ink); outline: none;
+}
+#chat-input:focus { border-color: var(--moss); }
+.chat-btn { width: 46px; border: none; border-radius: 12px; font-size: 18px; cursor: pointer; }
+#btn-chat-voice { background: #DCE9E0; color: var(--pine); }
+#btn-chat-send { background: var(--pine); color: #fff; }
+
+/* ---------- 拍照 ---------- */
+.cam-stage {
+  position: relative; aspect-ratio: 3/4; border-radius: var(--r); overflow: hidden;
+  background: #1A241D; border: 1px solid var(--line);
+}
+.cam-stage video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-stage.off video { display: none; }
+.cam-demo {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px;
+}
+.cam-stage.live .cam-demo { display: none; }
+.cam-demo svg { width: 46%; height: auto; opacity: .95; }
+.cam-demo p { color: #B9C8BC; font-size: 12px; letter-spacing: 1px; }
+#cam-grid {
+  position: absolute; inset: 0; pointer-events: none; display: grid;
+  grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+}
+#cam-grid span { border: 1px solid rgba(247,243,232,.28); }
+#cam-note {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px; font-size: 12px;
+  background: rgba(16,26,20,.72); color: #E4DCC8; text-align: center;
+}
+#timer-badge {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: var(--alarm); color: #fff; font-size: 26px; font-family: var(--serif); font-weight: 700;
+  padding: 2px 18px; border-radius: 99px;
+}
+#btn-cam-start { position: absolute; top: 12px; right: 12px; }
+.cam-tools { display: flex; gap: 8px; padding: 10px 0; }
+.cam-tools .btn { flex: 1; padding: 11px; }
+#btn-capture { background: var(--ember); color: #fff; flex: 2; }
+#btn-capture:disabled { opacity: .4; }
+#btn-flip, #btn-timer, #btn-grid { background: var(--paper); border: 1px solid var(--line); flex: 1; }
+
+#filter-row { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; }
+.chip {
+  flex: none; border: 1.5px solid var(--line); background: var(--paper); color: var(--ink);
+  border-radius: 99px; padding: 5px 13px; font-size: 13px; cursor: pointer;
+}
+.chip.on { background: var(--pine); border-color: var(--pine); color: #F7F3E8; }
+
+#angle-tip { font-size: 12.5px; background: #EFE7D2; border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; }
+
+.pose-card { display: flex; gap: 14px; }
+#pose-art { flex: none; width: 92px; height: 128px; }
+#pose-art svg { width: 100%; height: 100%; }
+.pose-body { flex: 1; }
+#pose-title { font-family: var(--serif); font-size: 18px; font-weight: 700; }
+#pose-scene { font-size: 11px; color: var(--ember); letter-spacing: 1px; }
+#pose-desc { font-size: 12.5px; color: rgba(38,57,47,.75); margin: 4px 0; }
+#pose-steps { list-style: none; font-size: 12.5px; }
+#pose-steps li { padding: 1.5px 0; }
+#pose-steps b { color: var(--pine); margin-right: 4px; }
+#pose-tip { font-size: 11.5px; color: var(--gold); margin-top: 4px; }
+.pose-btns { display: flex; gap: 8px; margin-top: 8px; }
+.pose-btns .btn { flex: 1; padding: 9px; font-size: 13px; background: #DCE9E0; color: var(--pine); }
+
+#photos-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.photo-item { position: relative; flex: none; }
+.photo-item img { width: 72px; height: 96px; object-fit: cover; border-radius: 10px; display: block; }
+.photo-del {
+  position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--alarm); color: #fff; border: none; font-size: 13px; cursor: pointer; line-height: 1;
+}
+.photo-dl {
+  display: block; font-size: 10px; text-align: center; color: var(--pine); margin-top: 3px; text-decoration: none;
+}
+
+/* ---------- 底栏 ---------- */
+#tabbar {
+  display: flex; background: var(--paper); border-top: 1px solid var(--line);
+  padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
+}
+.tab { flex: 1; text-align: center; padding: 7px 0; font-size: 12px; color: rgba(38,57,47,.45); cursor: pointer; border-radius: 10px; }
+.tab .ico { display: block; font-size: 19px; }
+.tab.on { color: var(--pine); font-weight: 700; }
+
+/* ---------- SOS 覆盖层 ---------- */
+#sos {
+  position: fixed; inset: 0; background: rgba(16,26,20,.96); z-index: 50;
+  display: none; overflow-y: auto; color: #F7F3E8; padding: 20px 18px;
+}
+#sos h2 { font-family: var(--serif); font-size: 24px; letter-spacing: 2px; margin-bottom: 2px; }
+#sos .sub { font-size: 12px; color: #B9C8BC; margin-bottom: 14px; }
+.sos-step { background: rgba(247,243,232,.07); border: 1px solid rgba(247,243,232,.14); border-radius: 12px; padding: 11px 14px; margin-bottom: 9px; }
+.sos-step b { color: #E8A48A; }
+.sos-step p { font-size: 13px; margin-top: 3px; color: #D8E0DA; }
+#sos-pos { font-family: var(--serif); font-size: 13px; margin: 6px 0 10px; color: #F0C98F; }
+#sos-card {
+  width: 100%; min-height: 96px; background: rgba(247,243,232,.08); border: 1px dashed rgba(247,243,232,.3);
+  border-radius: 12px; color: #F7F3E8; font-size: 12.5px; padding: 10px; line-height: 1.6; resize: vertical;
+}
+#sos .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+#sos .btn { flex: 1; }
+#btn-sos-call { background: var(--alarm); color: #fff; }
+#btn-sos-copy, #btn-sos-share { background: rgba(247,243,232,.12); color: #F7F3E8; border: 1px solid rgba(247,243,232,.25); }
+#btn-sos-close { width: 100%; margin-top: 8px; background: none; color: #B9C8BC; border: none; font-size: 13px; padding: 10px; cursor: pointer; }
+
+/* ---------- 设置 ---------- */
+#sheet {
+  position: fixed; inset: 0; background: rgba(16,26,20,.5); z-index: 40; display: none;
+}
+.sheet-card {
+  position: absolute; bottom: 0; left: 0; right: 0; background: var(--paper);
+  border-radius: 18px 18px 0 0; padding: 18px 18px 28px; max-height: 82vh; overflow-y: auto;
+}
+.sheet-card h3 { font-family: var(--serif); font-size: 18px; margin-bottom: 12px; }
+.sheet-row { margin-bottom: 13px; }
+.sheet-row label { display: block; font-size: 12px; color: rgba(38,57,47,.6); margin-bottom: 4px; }
+.sheet-row select, .sheet-row input[type="password"], .sheet-row input[type="text"] {
+  width: 100%; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--line);
+  background: #fff; font-size: 14px; font-family: var(--sans); color: var(--ink); outline: none;
+}
+.sheet-row .hint { font-size: 11px; color: rgba(38,57,47,.5); margin-top: 3px; }
+
+/* ---------- Toast ---------- */
+#toasts { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 90; width: min(90vw, 380px); }
+.toast {
+  background: var(--ink); color: #F7F3E8; border-radius: 12px; padding: 10px 14px; font-size: 13px;
+  margin-bottom: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.25); animation: tin .25s;
+}
+.toast.lv2 { background: #8A4B1F; }
+.toast.lv3 { background: var(--alarm); font-weight: 600; }
+.toast.out { opacity: 0; transition: opacity .4s; }
+@keyframes tin { from { opacity: 0; transform: translateY(-8px); } }
+
+/* ============ 手表模式 ============ */
+@media (max-width: 280px), (max-height: 300px) {
+  body { font-size: 12px; background: #101A14; color: #F7F3E8; }
+  #app { display: none; }
+  #watch { display: block !important; }
+}
+#watch {
+  display: none; height: 100%; max-width: 280px; margin: 0 auto;
+  padding: 8px 10px; font-family: var(--sans);
+  background: radial-gradient(120% 90% at 50% 0%, #16241C, #101A14);
+}
+.w-page { height: 100%; display: flex; flex-direction: column; }
+.w-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: #8FB59A; padding: 2px 0 6px; }
+.w-hr-block { display: flex; align-items: baseline; gap: 6px; }
+#w-hr { font-family: var(--serif); font-size: 54px; font-weight: 700; color: #F7F3E8; line-height: 1; }
+.w-hr-block small { font-size: 11px; color: #8FB59A; }
+.w-fatigue { height: 8px; background: rgba(247,243,232,.12); border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }
+#w-fatigue-fill { height: 100%; width: 0%; border-radius: 99px; transition: width 1s; }
+.w-zone-row { display: flex; justify-content: space-between; font-size: 12px; color: #B9C8BC; }
+.w-turn { background: rgba(247,243,232,.06); border: 1px solid rgba(247,243,232,.14); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+.w-turn .lbl { font-size: 10px; color: #8FB59A; letter-spacing: 1px; }
+#w-turn-name { font-size: 14px; font-weight: 700; margin: 2px 0; }
+#w-turn-dist { font-size: 12px; color: #F0C98F; }
+.w-meta { margin-top: auto; display: flex; justify-content: space-between; font-size: 11px; color: #B9C8BC; padding: 8px 0 4px; }
+#w-sos {
+  width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--alarm);
+  color: #fff; font-size: 15px; font-weight: 700; letter-spacing: 2px; cursor: pointer;
+}
+.w-help { height: 100%; overflow-y: auto; }
+.w-help h4 { font-size: 13px; color: #E8A48A; margin: 8px 0 4px; }
+.w-help p { font-size: 11px; color: #D8E0DA; line-height: 1.5; word-break: break-all; }
+.w-hint { text-align: center; font-size: 10px; color: #5C6E62; padding-top: 4px; }
+</style>
+</head>
+<body>
+
+<!-- ================= 手机主界面 ================= -->
+<div id="app">
+  <header id="topbar">
+    <div class="brand">旅伴<small>边走边聊的山野搭子</small></div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span id="mode-badge" class="badge badge-sim">演示数据</span>
+      <button id="btn-settings" class="icon-btn" aria-label="设置">⚙</button>
+    </div>
+  </header>
+
+  <main id="views">
+    <!-- ===== 行程 ===== -->
+    <section id="view-nav" class="view active">
+      <div id="hero-card" class="card">
+        <div id="stamp-holder"></div>
+        <div id="route-name">北高峰环线</div>
+        <div id="route-area"></div>
+        <div class="km-row"><span id="km-big">0.00</span><span id="km-total">km</span></div>
+        <div id="progress-track"><div id="progress-bar"></div></div>
+        <div id="progress-pct">0%</div>
+      </div>
+
+      <div class="card">
+        <h3>状态</h3>
+        <div class="stats">
+          <div class="stat"><div class="v" id="stat-hr">--</div><div class="k">心率</div></div>
+          <div class="stat"><div class="v" id="stat-fatigue">0</div><div class="k">体力 100</div></div>
+          <div class="stat"><div class="v" id="stat-sunset">--</div><div class="k">日落倒计时</div></div>
+          <div class="stat"><div class="v" id="stat-water">--</div><div class="k">下次补水</div></div>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px;">
+          <div class="stat" style="flex:1;"><div class="v" id="climb-val">0</div><div class="k">爬升 m</div></div>
+        </div>
+      </div>
+
+      <div class="card" id="turn-card" style="display:none;">
+        <h3>下一拐点</h3>
+        <div class="turn-head">
+          <span id="turn-dir"></span>
+          <span id="turn-name">—</span>
+          <span id="turn-dist">—</span>
+        </div>
+        <div id="turn-dir-text"></div>
+        <div id="turn-tip"></div>
+      </div>
+
+      <div class="card" id="rest-card" style="display:none;">
+        <h3>休息点</h3>
+        <div id="rest-info"></div>
+      </div>
+
+      <div class="card">
+        <h3>方向 · 地图</h3>
+        <div id="compass-row">
+          <svg id="compass-svg" viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="52" fill="var(--paper)" stroke="var(--line)" stroke-width="2"/>
+            <g fill="none" stroke="#8FB59A" stroke-width="1.2">
+              <circle cx="60" cy="60" r="36"/>
+              <circle cx="60" cy="60" r="20" stroke-dasharray="2 3"/>
+            </g>
+            <text x="60" y="14" text-anchor="middle" font-size="13" fill="#C0402F" font-weight="700">北</text>
+            <text x="60" y="112" text-anchor="middle" font-size="10" fill="#8FB59A">南</text>
+            <text x="106" y="64" text-anchor="middle" font-size="10" fill="#8FB59A">东</text>
+            <text x="14" y="64" text-anchor="middle" font-size="10" fill="#8FB59A">西</text>
+            <g class="c-needle">
+              <path d="M60 26 L66 60 L60 56 L54 60 Z" fill="#E07A3F"/>
+              <path d="M60 94 L66 60 L60 64 L54 60 Z" fill="#8FB59A" opacity=".6"/>
+            </g>
+            <g class="c-user">
+              <path d="M60 40 L64 60 L60 72 L56 60 Z" fill="#3D6B52"/>
+            </g>
+            <circle cx="60" cy="60" r="3.5" fill="var(--paper)" stroke="#3D6B52" stroke-width="2"/>
+          </svg>
+          <div>
+            <div id="compass-label">无罗盘</div>
+            <div style="font-size:11px;color:rgba(38,57,47,.55);margin-top:6px;">
+              橙色针 = 路线方向<br>绿色箭头 = 你的朝向
+            </div>
+          </div>
+        </div>
+        <div id="minimap" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="card">
+        <h3>提醒</h3>
+        <div id="alert-feed"></div>
+      </div>
+
+      <div id="sos-row" style="display:flex;gap:10px;margin-bottom:10px;">
+        <button id="btn-start" class="btn btn-start">出发</button>
+        <button id="btn-water" class="btn btn-water">💧 补水</button>
+      </div>
+      <button id="btn-sos">SOS 冷静求助<small>长按 / 敲击手杖</small></button>
+    </section>
+
+    <!-- ===== 唠嗑 ===== -->
+    <section id="view-chat" class="view">
+      <div id="chat-box">
+        <div style="text-align:center;padding:4px 0 8px;">
+          <span id="chat-backend-badge" class="badge badge-sim">离线搭子</span>
+        </div>
+        <div id="chat-msgs"></div>
+        <div id="chat-input-row">
+          <button id="btn-chat-voice" class="chat-btn" aria-label="语音">🎤</button>
+          <input id="chat-input" type="text" placeholder="边走边聊…（如：我有点累了）" autocomplete="off">
+          <button id="btn-chat-send" class="chat-btn" aria-label="发送">➤</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 拍照 ===== -->
+    <section id="view-cam" class="view">
+      <div id="cam-stage" class="cam-stage off">
+        <video id="cam-video" playsinline muted></video>
+        <div class="cam-demo">
+          <svg viewBox="0 0 100 140" xmlns="http://www.w3.org/2000/svg">
+            <path d="M14 118 L30 64 L44 92 L58 44 L74 108" fill="none" stroke="#8FB59A" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="80" cy="30" r="10" fill="#E07A3F"/>
+            <path d="M10 124 L90 124" stroke="#5C6E62" stroke-width="2" stroke-dasharray="4 4"/>
+          </svg>
+          <p>示范帧 · 山峰与晨光</p>
+        </div>
+        <div id="cam-grid"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div id="timer-badge" style="display:none;"></div>
+        <button id="btn-cam-start" class="chip" style="position:absolute;top:12px;right:12px;">打开相机</button>
+        <div id="cam-note" style="display:none;"></div>
+      </div>
+      <div class="cam-tools">
+        <button id="btn-flip" class="btn" style="display:none;">⇄ 翻转</button>
+        <button id="btn-timer" class="btn">⏱ 定时</button>
+        <button id="btn-grid" class="btn"># 网格</button>
+        <button id="btn-capture" class="btn" disabled>● 拍照</button>
+      </div>
+      <div id="filter-row"></div>
+
+      <div id="angle-tip" style="display:none;"><b>光线建议</b> · <span id="angle-tip-text"></span></div>
+
+      <div class="card pose-card">
+        <div id="pose-art"></div>
+        <div class="pose-body">
+          <div id="pose-title"></div>
+          <div id="pose-scene"></div>
+          <div id="pose-desc"></div>
+          <ol id="pose-steps"></ol>
+          <div id="pose-tip"></div>
+          <div class="pose-btns">
+            <button id="btn-pose-next" class="btn">换一个姿势</button>
+            <button id="btn-pose-scene" class="btn">按场景推荐</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>本次照片</h3>
+        <div id="photos-strip"></div>
+      </div>
+    </section>
+  </main>
+
+  <nav id="tabbar">
+    <div id="tab-nav" class="tab on"><span class="ico">🗺</span>行程</div>
+    <div id="tab-chat" class="tab"><span class="ico">💬</span>唠嗑</div>
+    <div id="tab-cam" class="tab"><span class="ico">📷</span>拍照</div>
+  </nav>
+</div>
+
+<!-- ================= 手表界面 ================= -->
+<div id="watch">
+  <div id="watch-page0" class="w-page">
+    <div class="w-top"><span>旅伴</span><span id="w-heading"></span><span id="w-time"></span></div>
+    <div class="w-hr-block"><span id="w-hr">--</span><small>心率</small></div>
+    <div class="w-fatigue"><div id="w-fatigue-fill"></div></div>
+    <div class="w-zone-row"><span id="w-zone">轻松</span><span id="w-sunset">日落 --</span></div>
+    <div class="w-turn">
+      <div class="lbl">下一拐点</div>
+      <div id="w-turn-name">—</div>
+      <div id="w-turn-dist">—</div>
+    </div>
+    <div class="w-meta"><span>进度 <b id="w-progress">0%</b></span><span>手环: 上倾播报 · 下倾换页</span></div>
+    <button id="w-sos">SOS 求助</button>
+  </div>
+  <div id="watch-page1" class="w-help" style="display:none;">
+    <h4>求助卡</h4>
+    <p id="w-help-pos">--</p>
+    <p id="w-help-route">--</p>
+    <h4>冷静五步</h4>
+    <p>① 坐下深慢呼吸 5 次<br>② 自检：伤 / 冷 / 渴 / 晕<br>③ 记下上方经纬度<br>④ 拨打 120 或景区救援<br>⑤ 原地等待，省电保温</p>
+    <div class="w-hint">手杖敲击 = 确认 / 取消 SOS</div>
+    <button id="w-back">← 回主屏</button>
+  </div>
+</div>
+
+<!-- ================= SOS 覆盖层 ================= -->
+<div id="sos">
+  <h2>SOS 冷静求助</h2>
+  <div class="sub">别慌，跟着五步走，我在帮你定位。</div>
+  <div id="sos-steps"></div>
+  <div id="sos-pos"></div>
+  <textarea id="sos-card" readonly></textarea>
+  <div class="btn-row">
+    <button id="btn-sos-call" class="btn">拨打 120</button>
+    <button id="btn-sos-copy" class="btn">复制求助卡</button>
+    <button id="btn-sos-share" class="btn">分享求助卡</button>
+  </div>
+  <button id="btn-sos-close">取消 / 我已安全</button>
+</div>
+
+<!-- ================= 设置面板 ================= -->
+<div id="sheet">
+  <div class="sheet-card">
+    <h3>设置</h3>
+    <div class="sheet-row">
+      <label>路线</label>
+      <select id="sheet-route-select"></select>
+    </div>
+    <div class="sheet-row">
+      <label>数据源</label>
+      <select id="sheet-mode">
+        <option value="auto">自动（真实传感器优先，失败回退演示）</option>
+        <option value="sim">演示模式（模拟徒步）</option>
+      </select>
+    </div>
+    <div class="sheet-row">
+      <label><input type="checkbox" id="sheet-voice" style="width:auto;"> 语音播报（到达 / 预警 / 唠嗑朗读）</label>
+    </div>
+    <div class="sheet-row">
+      <label>DeepSeek API Key（可选）</label>
+      <input type="password" id="sheet-key" placeholder="留空 = 离线搭子">
+      <div class="hint">仅存本机 localStorage，用于唠嗑云端回复；不填也可用离线搭子。</div>
+    </div>
+    <div class="sheet-row">
+      <label>关于</label>
+      <div class="hint">旅伴 v0.1 · 路线坐标为演示近似值，不可作为真实导航依据。急救请拨打 120。</div>
+    </div>
+    <button id="btn-sheet-close" class="btn btn-start" style="width:100%;">完成</button>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script src="js/config.js"></script>
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/sensors.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/chat.js"></script>
+<script src="js/photo.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

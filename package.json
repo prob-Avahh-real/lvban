@@ -1,0 +1,14 @@
+{
+  "name": "lvban",
+  "version": "0.1.0",
+  "description": "旅伴 — 边走边聊的山野搭子（AI 陪伴型徒步 App：唠嗑/拍照/导航/体力/SOS）",
+  "private": true,
+  "scripts": {
+    "test": "node --test scripts/test.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "build:android": "cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0"
+  }
+}
