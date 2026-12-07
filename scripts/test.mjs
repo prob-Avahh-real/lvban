@@ -4,6 +4,7 @@
  * ============================================================ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
@@ -428,4 +429,36 @@ test('UI esc：HTML/属性注入被转义（含引号定界）', () => {
     '&lt;img src=x onerror=alert(1)&gt;&quot;&#39;');
   assert.equal(UI.esc(undefined), 'undefined');
   assert.equal(UI.esc(123), '123');
+});
+
+/* ---------------- iOS 产物名 ---------------- */
+test('iOS 构建产物为 CoTrip.app，Capacitor 壳与展示名不变', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const pbx = read('../ios/App/App.xcodeproj/project.pbxproj');
+  const plist = read('../ios/App/App/Info.plist');
+  const podfile = read('../ios/App/Podfile');
+  const cap = JSON.parse(read('../capacitor.config.json'));
+  const iosYml = read('../.github/workflows/ios.yml');
+  const relYml = read('../.github/workflows/release.yml');
+
+  const productNames = [...pbx.matchAll(/PRODUCT_NAME = ([^;]+);/g)].map((m) => m[1].trim());
+  assert.deepEqual(productNames, ['CoTrip', 'CoTrip'], 'Debug 与 Release 的 PRODUCT_NAME 都是 CoTrip');
+  assert.equal(pbx.includes('App.app'), false, '工程不再引用 App.app');
+  assert.match(pbx, /path = CoTrip\.app;/);
+  assert.match(pbx, /PRODUCT_BUNDLE_IDENTIFIER = com\.lvban\.companion;/);
+  assert.match(pbx, /name = App;/);
+  assert.match(pbx, /productName = App;/);
+  assert.match(pbx, /INFOPLIST_FILE = App\/Info\.plist;/);
+  assert.match(podfile, /target 'App'/);
+
+  assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>旅伴<\/string>/);
+  assert.match(plist, /<key>CFBundleName<\/key>\s*<string>\$\(PRODUCT_NAME\)<\/string>/);
+  assert.equal(cap.appId, 'com.lvban.companion');
+  assert.equal(cap.appName, '旅伴');
+
+  for (const yml of [iosYml, relYml]) {
+    assert.match(yml, /-scheme App\b/);
+    assert.match(yml, /CoTrip\.app/);
+    assert.equal(yml.includes('App.app'), false);
+  }
 });

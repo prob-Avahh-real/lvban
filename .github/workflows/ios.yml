@@ -42,7 +42,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
             -derivedDataPath build build
           mkdir -p Payload
-          cp -R build/Build/Products/Debug-iphoneos/App.app Payload/
+          cp -R build/Build/Products/Debug-iphoneos/CoTrip.app Payload/
           zip -qry lvban-unsigned.ipa Payload
 
       - name: Size guard (fail if > 25 MB)
