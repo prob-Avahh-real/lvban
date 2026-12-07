@@ -70,7 +70,7 @@ config（阈值/配额/链序）→ data（路线/姿势/滤镜）→ engine（�
 | iOS | ✅ 工程 + 无签名 IPA | `ios/` 工程；GitHub Actions 出 unsigned IPA（本地 free Apple ID + Sideloadly 重签） |
 | 智能硬件 | 可选 | 戒指/手杖输入走 `js/sensors.js` DeviceOrientation，手表布局为媒体查询 |
 
-**发布渠道**：push `v*` tag → `.github/workflows/release.yml` 在 macOS runner 构建「正式签名 APK + 无签名 IPA」→ 自动创建 GitHub Release 附双产物。签名密钥不落库：CI 经 GitHub Secrets（`LVBAN_KEYSTORE_*`）注入；本地经 Keychain（条目 `lvban-release-keystore`）。版本号在 `android/app/build.gradle`（versionCode 3 / versionName 1.0.0）。
+**发布渠道**：push `v*` tag → `.github/workflows/release.yml` 在 macOS runner 构建「正式签名 APK + 无签名 IPA」→ 发布前独立 `apksigner verify` 校验证书 CN=LvBan（密钥缺失/签名不符即失败，绝不发 debug 签包）→ 自动创建 GitHub Release 附双产物。签名密钥不落库：CI 经 GitHub Secrets（`LVBAN_KEYSTORE_*`）注入；本地经 Keychain（条目 `lvban-release-keystore`）。版本号在 `android/app/build.gradle`（versionCode 3 / versionName 1.0.0）。
 
 ## 已知限制
 
