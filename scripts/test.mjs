@@ -462,3 +462,24 @@ test('iOS 构建产物为 CoTrip.app，Capacitor 壳与展示名不变', () => {
     assert.equal(yml.includes('App.app'), false);
   }
 });
+
+test('macOS：同一 CoTrip.app 以 Designed for iPad 在 Apple Silicon 上运行', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const pbx = read('../ios/App/App.xcodeproj/project.pbxproj');
+  const plist = read('../ios/App/App/Info.plist');
+  const script = read('../scripts/build-macos.sh');
+  const pkg = JSON.parse(read('../package.json'));
+
+  const flag = (key) => [...pbx.matchAll(new RegExp(key + ' = ([^;]+);', 'g'))].map((m) => m[1].trim());
+  assert.deepEqual(flag('SUPPORTS_MACCATALYST'), ['NO', 'NO'], '不编 Catalyst，避免 Capacitor 状态栏 swizzle 启动即崩');
+  assert.deepEqual(flag('SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD'), ['YES', 'YES']);
+  assert.equal(plist.includes('armv7'), false, 'armv7 能力会让 Mac 拒绝安装这个 iOS 应用');
+  assert.match(plist, /<key>UIApplicationSupportsIndirectInputEvents<\/key>\s*<true\/>/);
+  assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>旅伴<\/string>/);
+  assert.equal(pkg.scripts['build:macos'], 'bash scripts/build-macos.sh');
+  assert.match(script, /-scheme App\b/);
+  assert.match(script, /variant=Designed for iPad/);
+  assert.match(script, /CoTrip\.app/);
+  assert.equal(script.includes('Mac Catalyst'), true);
+  assert.equal(/-destination[^\n]*Catalyst/.test(script), false);
+});
