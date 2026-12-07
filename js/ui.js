@@ -86,7 +86,7 @@
     var r = s.restNext;
     if (r && !s.arrived) {
       $('rest-card').style.display = '';
-      $('rest-info').innerHTML = '<b>下个休息点</b> · <span>' + r.name + '</span> · 还有 ' +
+      $('rest-info').innerHTML = '<b>下个休息点</b> · <span>' + esc(r.name) + '</span> · 还有 ' +
         fmtKm(r.distM) + '（' + r.reason + '）';
     } else {
       $('rest-card').style.display = 'none';
@@ -169,7 +169,7 @@
       var a = items[i];
       var lv = ['', '贴心', '注意', '立即行动'][a.level] || '注意';
       html += '<div class="alert-item lv' + a.level + '"><span class="alert-tag">' + lv + '</span>' +
-        '<span class="alert-time">' + a.timeText + '</span><span class="alert-msg">' + a.msg + '</span></div>';
+        '<span class="alert-time">' + a.timeText + '</span><span class="alert-msg">' + esc(a.msg) + '</span></div>';
     }
     feed.innerHTML = html;
   }
@@ -193,7 +193,8 @@
   }
 
   function esc(t) {
-    return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   /* ---------------- 拍照页 ---------------- */
@@ -248,9 +249,9 @@
       var phtml = '';
       for (var j = 0; j < st.photos.length; j++) {
         var p = st.photos[j];
-        phtml += '<div class="photo-item"><img src="' + p.dataUrl + '" alt="' + p.id + '">' +
-          '<button class="photo-del" data-photo="' + p.id + '">×</button>' +
-          '<a class="photo-dl" href="' + p.dataUrl + '" download="lvban-' + p.id + '.jpg">保存</a></div>';
+        phtml += '<div class="photo-item"><img src="' + p.dataUrl + '" alt="' + esc(p.id) + '">' +
+          '<button class="photo-del" data-photo="' + esc(p.id) + '">×</button>' +
+          '<a class="photo-dl" href="' + p.dataUrl + '" download="lvban-' + esc(p.id) + '.jpg">保存</a></div>';
       }
       $('photos-strip').innerHTML = phtml;
     }
@@ -302,8 +303,8 @@
     $('sheet').style.display = uiState.sheetOpen ? 'block' : 'none';
     if (!uiState.sheetOpen) return;
     $('sheet-route-select').innerHTML = s.routes.map(function (r, i) {
-      return '<option value="' + r.id + '"' + (r.id === s.route.id ? ' selected' : '') + '>' +
-        (r.kind === 'gpx' ? '📄 ' : '') + r.name + '（' + r.estKm + 'km / ' + fmtMin(r.estMin) + '）</option>';
+      return '<option value="' + esc(r.id) + '"' + (r.id === s.route.id ? ' selected' : '') + '>' +
+        (r.kind === 'gpx' ? '📄 ' : '') + esc(r.name) + '（' + r.estKm + 'km / ' + fmtMin(r.estMin) + '）</option>';
     }).join('');
     var gpxRoutes = (s.userRoutes || []).filter(function (r) { return r.kind === 'gpx'; });
     $('sheet-gpx-list').innerHTML = gpxRoutes.length ?
@@ -315,6 +316,7 @@
       }).join('') :
       '<div class="hint" style="padding:2px 0;">暂无导入路线</div>';
     $('sheet-mode').value = s.sensorMode;
+    $('sheet-shareloc').checked = !!s.shareLocation;
     $('sheet-voice').checked = s.voiceEnabled;
     $('sheet-key').value = s.apiKey || '';
   }
@@ -368,8 +370,10 @@
     on('btn-sheet-close', 'click', function () { uiState.sheetOpen = false; cb.onSheetClose(); });
     on('sheet-route-select', 'change', function (e) { cb.onRouteChange(e.target.value); });
     on('sheet-mode', 'change', function (e) { cb.onSensorMode(e.target.value); });
+    on('sheet-shareloc', 'change', function (e) { cb.onShareLocation(e.target.checked); });
     on('sheet-voice', 'change', function (e) { cb.onVoiceToggle(e.target.checked); });
     on('sheet-key', 'change', function (e) { cb.onKeyChange(e.target.value); });
+    on('btn-export-log', 'click', function () { cb.onExportLog(); });
 
     /* GPX 导入 */
     on('btn-gpx-pick', 'click', function () { $('sheet-gpx-file').click(); });
@@ -405,6 +409,7 @@
     renderCam: renderCam, renderWatch: renderWatch, renderSOS: renderSOS,
     renderSheet: renderSheet, toast: toast, openSOS: openSOS, closeSOS: closeSOS,
     getUIState: function () { return uiState; },
+    esc: esc,
     fmtKm: fmtKm, fmtMin: fmtMin
   };
 });

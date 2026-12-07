@@ -47,8 +47,6 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>旅伴需要定位权限来记录轨迹、导航与离网预警</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>旅伴在后台记录徒步轨迹时需要持续定位权限</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>旅伴需要蓝牙权限来连接心率带，用于体力监测</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

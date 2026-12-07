@@ -7,8 +7,8 @@ android {
         applicationId "com.lvban.companion"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -43,6 +43,56 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+/* ---- Release 签名（M3 发布渠道）----
+ * 优先读环境变量：CI 用 LVBAN_KEYSTORE_BASE64（GitHub Secrets），本地用 LVBAN_KEYSTORE_PATH。
+ * 无密码环境变量时回退 debug 签名，保证 assembleRelease 始终可构建（产物明确标注 debug 签）。
+ * 密钥本身不入库：CI 经 Secrets 注入，本地位于 ~/.android/，密码在 Keychain。 */
+android {
+    def ksB64 = System.getenv("LVBAN_KEYSTORE_BASE64")
+    def ksPath = System.getenv("LVBAN_KEYSTORE_PATH")
+    def ksPassword = System.getenv("LVBAN_KEYSTORE_PASSWORD")
+    def keyAliasEnv = System.getenv("LVBAN_KEY_ALIAS")
+    // 三者全部就位才用 release 签名：keystore（BASE64 或 PATH）+ 密码 + alias。
+    // 任一缺失都回退 debug 签名，避免 storeFile null 崩溃与静默回退。
+    def releaseSigningReady = (ksB64 || ksPath) && ksPassword && keyAliasEnv
+
+    // CI 环境（GitHub Actions 自动设 CI=true）必须正式签名：Secrets 缺失/为空时 fail-closed，
+    // 绝不静默回退 debug 签名发布冒充正式 release。本地（无 CI env）保留 debug 回退不变。
+    def ciEnv = System.getenv("CI")
+    if (ciEnv && !releaseSigningReady) {
+        def missing = []
+        if (!ksB64 && !ksPath) missing << "LVBAN_KEYSTORE_BASE64/LVBAN_KEYSTORE_PATH"
+        if (!ksPassword) missing << "LVBAN_KEYSTORE_PASSWORD"
+        if (!keyAliasEnv) missing << "LVBAN_KEY_ALIAS"
+        throw new GradleException("CI 发布构建缺少签名密钥环境变量，拒绝静默回退 debug 签名。缺失项: " + missing.join(", "))
+    }
+
+    signingConfigs {
+        release {
+            if (releaseSigningReady) {
+                if (ksB64) {
+                    def ks = new File(System.getProperty("java.io.tmpdir"), "lvban-release-" + UUID.randomUUID() + ".keystore")
+                    ks.bytes = Base64.getDecoder().decode(ksB64.trim())
+                    ks.deleteOnExit() // 临时 keystore 用后即删（gradle daemon 退出时清理）
+                    storeFile ks
+                } else {
+                    storeFile file(ksPath)
+                }
+                storePassword ksPassword
+                keyAlias keyAliasEnv
+                // LVBAN_KEY_PASSWORD 缺失时回退 storePassword（keystore 密码），而非 fail：
+                // 错误 key 密码会让签名任务失败，且 CI Verify 步骤独立校验 CN=LvBan，仍 fail-closed。
+                keyPassword System.getenv("LVBAN_KEY_PASSWORD") ?: ksPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig (releaseSigningReady ? signingConfigs.release : signingConfigs.debug)
+        }
+    }
+}
 
 try {
     def servicesJSON = file('google-services.json')

@@ -11,18 +11,26 @@ mkdirSync(join(dst, 'vendor'), { recursive: true });
 cpSync(src[0], join(dst, 'index.html'));
 cpSync(src[1], join(dst, 'js'), { recursive: true });
 
-/* Capacitor 插件桥：npm 装过则拷贝其 UMD 产物；未装则写空占位（脚本标签不 404）。
- * 浏览器端 isNativePlatform()=false → provider 链自动回退 web/sim，无副作用。 */
+/* Capacitor 插件桥：npm 装过则拷贝其 UMD 产物；缺失则硬失败——
+ * 占位桥若被打进 www/ 会随 cap sync 进入 APK，静默废掉原生能力。 */
 const vendor = [
   ['@capacitor/core/dist/capacitor.js', 'capacitor.js'],
   ['@capacitor/geolocation/dist/plugin.js', 'cap-geolocation.js'],
   ['@capacitor-community/bluetooth-le/dist/plugin.js', 'cap-ble.js']
 ];
+const missingVendor = [];
 for (const [from, to] of vendor) {
   const abs = join(root, 'node_modules', from);
   const out = join(dst, 'vendor', to);
   if (existsSync(abs)) cpSync(abs, out);
-  else writeFileSync(out, '/* ' + from + ' 未安装（npm install 后由 build 拷贝） */\n');
+  else {
+    writeFileSync(out, '/* ' + from + ' 未安装（npm install 后由 build 拷贝） */\n');
+    missingVendor.push(from);
+  }
+}
+if (missingVendor.length) {
+  console.error('vendor 源码缺失，请先 npm install: ' + missingVendor.join(', '));
+  process.exit(1);
 }
 
 /* 校验：必需文件齐全且非空 */

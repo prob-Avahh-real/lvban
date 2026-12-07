@@ -33,6 +33,7 @@
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
         routeId: state.route.id, sensorMode: state.sensorMode,
+        shareLocation: state.shareLocation, errors: state.errors,
         voiceEnabled: state.voiceEnabled, apiKey: state.apiKey
       }));
     } catch (e) {}
@@ -69,6 +70,8 @@
       hiking: false, arrived: false, t0: 0, simT: 0, realStartTs: 0,
       chatMsgs: [], chatVersion: 0, chatBackendLabel: '离线搭子',
       sensorMode: saved.sensorMode || 'auto',
+      shareLocation: saved.shareLocation === true,
+      errors: (Array.isArray(saved.errors) ? saved.errors : []).slice(0, 50),
       voiceEnabled: saved.voiceEnabled !== false,
       apiKey: saved.apiKey || '',
       sensorBadge: '演示数据',
@@ -106,7 +109,7 @@
       offroute: state.offroute, rests: state.rests, restNext: state.restNext,
       alerts: state.alerts.slice(0, 8), hiking: state.hiking, arrived: state.arrived,
       chatMsgs: state.chatMsgs, chatVersion: state.chatVersion,
-      chatBackendLabel: state.chatBackendLabel,
+      chatBackendLabel: state.chatBackendLabel, shareLocation: state.shareLocation,
       sensorBadge: state.sensorBadge, timeText: fmtClock(d),
       turn: state.turn, angleTip: state.angleTip,
       photoState: {
@@ -558,6 +561,17 @@
       state.chatBackendLabel = state.apiKey ? '云端搭子（DeepSeek）' : '离线搭子';
       save();
     },
+    onShareLocation: function (v) {
+      state.shareLocation = !!v;
+      save();
+      UI.toast(v ? '坐标将随唠嗑发给云端搭子' : '坐标仅存本机，不发云端', 1);
+    },
+    onExportLog: function () {
+      var txt = JSON.stringify(state.errors || [], null, 2);
+      copyText(txt, function (ok) {
+        UI.toast(ok ? '运行日志已复制（' + (state.errors || []).length + ' 条）' : '复制失败', ok ? 1 : 2);
+      });
+    },
     onTabChange: function (t) {
       if (t === 'cam' && state.photoState.cam.ok === null) {
         /* 打开拍照页才请求相机（省电 + 权限最小化） */
@@ -573,6 +587,45 @@
   };
 
   function $(id) { return document.getElementById(id); }
+
+  /* ---------------- 错误日志环（生产可观测：异常留痕可导出，不静默吞掉） ---------------- */
+  function logError(where, message, extra) {
+    try {
+      state.errors.unshift({
+        t: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        where: where,
+        msg: String(message || '').slice(0, 200),
+        extra: extra ? String(extra).slice(0, 200) : null
+      });
+      if (state.errors.length > 50) state.errors.length = 50;
+      save();
+    } catch (e) {}
+  }
+  function installErrorLog() {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('error', function (e) {
+      logError('window.onerror', e && e.message, e && (e.filename || '') + ':' + (e.lineno || 0));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e && e.reason;
+      logError('unhandledrejection', r && r.message, null);
+    });
+  }
+  function copyText(txt, cb) {
+    function done(ok) { if (cb) cb(ok); }
+    function legacy() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta); done(ok);
+      } catch (e) { done(false); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { done(true); }, legacy);
+    } else legacy();
+  }
 
   /* ---------------- 调试钩子（测试/演示用） ---------------- */
   function debug() {
@@ -598,13 +651,16 @@
       chat: doChat,
       battery: function (v) { battery = v; },
       importGpx: function (text, name) { return importGpxText(text, name); },  /* 调试/测试：文本直导 */
-      gpxRoutes: function () { return userRoutes.slice(); }
+      gpxRoutes: function () { return userRoutes.slice(); },
+      errors: function () { return (state.errors || []).slice(); },
+      logError: function (where, msg) { logError(where, msg, null); }  /* 调试：注入测试日志 */
     };
   }
 
   /* ---------------- 启动 ---------------- */
   function boot() {
     initState();
+    installErrorLog();
     UI.init(callbacks);
     UI.setTab('nav');
     UI.renderTrip(snapshot());

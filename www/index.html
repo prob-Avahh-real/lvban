@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#F7F3E8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.deepseek.com; media-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:">
 <title>旅伴 · 边走边聊的山野搭子</title>
 <style>
 /* ============ 设计基调：山野手账 · 暖纸 + 松针绿 + 霞橙点缀 ============ */
@@ -534,12 +535,21 @@ body {
       </select>
     </div>
     <div class="sheet-row">
+      <label><input type="checkbox" id="sheet-shareloc" style="width:auto;"> 把坐标随唠嗑发给云端搭子（默认关，隐私优先）</label>
+      <div class="hint">关闭时位置只在本机用于导航/预警；离线搭子始终不使用云端。</div>
+    </div>
+    <div class="sheet-row">
       <label><input type="checkbox" id="sheet-voice" style="width:auto;"> 语音播报（到达 / 预警 / 唠嗑朗读）</label>
     </div>
     <div class="sheet-row">
       <label>DeepSeek API Key（可选）</label>
       <input type="password" id="sheet-key" placeholder="留空 = 离线搭子">
       <div class="hint">仅存本机 localStorage，用于唠嗑云端回复；不填也可用离线搭子。</div>
+    </div>
+    <div class="sheet-row">
+      <label>日志</label>
+      <button id="btn-export-log" class="btn" style="width:100%;background:#F1EBDD;color:#3D6B52;padding:8px;">复制运行日志（异常排查）</button>
+      <div class="hint">仅存本机，最近 50 条异常（崩溃/接口失败），反馈问题时复制发给开发者。</div>
     </div>
     <div class="sheet-row">
       <label>关于</label>

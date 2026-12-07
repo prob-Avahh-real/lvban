@@ -73,6 +73,7 @@
       maxHistory: 10,
       mock: true,                    // 无 key 时默认 mock（明确标示，不伪装 AI）
       backend: 'auto',               // auto = 有 key 用 deepseek，否则 mock
+      shareLocation: false,          // 隐私默认：不把坐标发云端；设置面板可开
       deepseek: {
         endpoint: 'https://api.deepseek.com/chat/completions',
         model: 'deepseek-chat',
