@@ -96,7 +96,7 @@ jobs:
       - name: Package IPA
         run: |
           rm -rf Payload && mkdir -p Payload
-          cp -R ios/App/build/Build/Products/Debug-iphoneos/App.app Payload/
+          cp -R ios/App/build/Build/Products/Debug-iphoneos/CoTrip.app Payload/
           zip -qry "dist/lvban-${{ github.ref_name }}-ios-unsigned.ipa" Payload
 
       - name: Create GitHub Release
