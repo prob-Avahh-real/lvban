@@ -17,6 +17,6 @@
     "@capacitor/ios": "^6.2.4"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.4"
+    "@capacitor/cli": "^9.1.1"
   }
 }
